@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>For Nova</title>
+<meta name="claude:search" content="An interactive New Year greeting card for Nova from a Secret Santa. Touch the star and it bursts into a supernova painted in swirling brush strokes, then touch the sky to add more stars and wishes. Night-sky look inspired by Van Gogh's The Starry Night, made for phones.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500&family=Caveat+Brush&display=swap">
+<style>
+:root{color-scheme:dark;--night:#0b1a3a;--cream:#fdf3cf;--sun:#ffd34d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--night);color:var(--cream);font:500 18px/1.45 Alegreya,Georgia,serif;overflow-x:clip}
+h1{font:400 clamp(38px,11.5vw,54px)/1.02 "Caveat Brush","Segoe Print",cursive;margin:0;text-wrap:balance}
+p{margin:0;text-wrap:pretty}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{position:relative;height:100%;min-height:580px;overflow:hidden;background:linear-gradient(#12306b,#2f66a8 45%,#0b1a3a 62%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+#land{pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff6d2;opacity:0;pointer-events:none}
+#star{position:absolute;width:120px;height:120px;margin:-60px;border-radius:50%}
+#star::before{content:"";position:absolute;inset:14px;border:3px solid var(--cream);border-radius:50%;animation:call 2.2s ease-out infinite}
+@keyframes call{from{transform:scale(.55);opacity:.95}to{transform:scale(1.5);opacity:0}}
+#text{position:absolute;left:0;right:0;bottom:0;display:grid;justify-items:center;text-align:center;padding:0 24px 22px;pointer-events:none}
+#text>div{grid-area:1/1;max-width:430px;display:grid;gap:10px;justify-items:center;align-content:center;transition:opacity 1.2s,transform 1.2s}
+#text button{pointer-events:auto;min-height:44px;padding:0 16px;text-decoration:underline;text-underline-offset:4px;font-size:16px}
+#wish{min-height:2.6em;display:grid;place-items:center;color:var(--sun);font-size:19px;line-height:1.3}
+@media(max-height:700px){#text{padding-bottom:8px;font-size:16px;line-height:1.35}#text>div{gap:5px}#text h1{font-size:34px}#wish{font-size:17px;min-height:2em}}
+.js .before,.js .after{opacity:0;visibility:hidden;transform:translateY(14px)}
+.js [data-s=wait] .before,.js [data-s=done] .after{opacity:1;visibility:visible;transform:none}
+html:not(.js) .before,html:not(.js) #star,html:not(.js) #again,html:not(.js) #wish{display:none}
+main:not([data-s=wait]) #star{display:none}
+</style>
+<main id="card" data-s="wait">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <canvas id="land" aria-hidden="true"></canvas>
+  <div id="flash"></div>
+  <button id="star" aria-label="Touch the star"></button>
+  <section id="text">
+    <div class="before">
+      <h1>For Nova</h1>
+      <p>There is a star up there with your name on it. Touch it.</p>
+    </div>
+    <div class="after">
+      <h1>Nova, you are the real supernova</h1>
+      <p>The one in the sky is only paint. Happy New Year! May it bring you everything your heart is wishing for.</p>
+      <p id="wish" aria-live="polite">Touch the sky for more wishes</p>
+      <p>From your Secret Santa</p>
+      <button id="again">Light it again</button>
+    </div>
+  </section>
+</main>
+<script>
+{
+document.documentElement.classList.add('js');
+const $=i=>document.getElementById(i),card=$('card'),sky=$('sky'),land=$('land'),flash=$('flash'),star=$('star');
+const c=sky.getContext('2d'),g=land.getContext('2d');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const R=(a=1,b=0)=>b+Math.random()*(a-b),pick=a=>a[Math.random()*a.length|0],TAU=Math.PI*2;
+const BLUE=['#16357a','#1d4796','#2a5fb0','#3c7cc4','#5b9bd0','#1a3d85','#274f9f'],PALE=['#8fbfd8','#b9d8d4','#dbe6c4','#6fa9d2'],
+ GOLD=['#fff3b8','#ffe27a','#ffd34d','#f7b733'],
+ NOVA=[['#fffdf0','#fff6cf','#fff'],['#ffe98f','#ffd34d','#fff3b8'],['#ffb02e','#ff8a2a','#ffd34d'],['#f2552c','#e8384f','#ff8a2a'],['#d93a7c','#f2718f','#8f3fa8'],['#58c9c2','#a6e6d3','#5b6fd6']];
+const WISHES=['Good news when you least expect it','Trips that turn into your favourite stories','People who make you laugh until it hurts','Work you are proud of','Quiet mornings and an easy heart','The courage to go after the big one','Health, for you and everyone you love','That one secret wish. Yes, that one.'];
+let W,H,hz,stars,whirls,nova,queue=[],sparks=[],tick=0,front=0,burstAt=0,wishN=0,run=0;
+
+// How the paint flows at a point: a gentle wind plus every whirl and star halo
+function flow(x,y){
+  let vx=1,vy=.45*Math.sin(x/W*5+y/H*7);
+  for(const w of whirls){const dx=x-w.x,dy=y-w.y,d=Math.hypot(dx,dy)||1,k=4*Math.exp(-((d/w.r)**2));vx+=-dy/d*k*w.s;vy+=dx/d*k*w.s}
+  for(const s of stars){const dx=x-s.x,dy=y-s.y,d=Math.hypot(dx,dy)||1;if(d<s.r*2){const k=7*Math.exp(-((d/s.r)**2));vx+=-dy/d*k;vy+=dx/d*k}}
+  return Math.atan2(vy,vx);
+}
+function shade(x,y){
+  for(const s of stars){const d=Math.hypot(x-s.x,y-s.y)/s.r;
+    if(d<.3)return pick(['#fffbe0','#fff3b8']);
+    if(d<.62)return pick(GOLD);
+    if(d<1&&R()<1.15-d*.6)return pick(PALE.concat(GOLD[0]));}
+  for(const w of whirls){const dx=x-w.x,dy=y-w.y,d=Math.hypot(dx,dy);
+    if(d<w.r*1.15){const v=Math.sin(d/w.r*13-Math.atan2(dy,dx)*w.s*2-tick*.006);if(v>.35)return pick(PALE);if(v<-.45)return pick(BLUE.slice(0,2))}}
+  const v=Math.sin(y/H*26+Math.sin(x/W*6)*2.4);
+  return v>.72?pick(PALE):v<-.2?pick(BLUE.slice(0,3)):pick(BLUE);
+}
+function dab(q,x,y,a,len,w,col,bend=0){
+  const x2=x+Math.cos(a)*len,y2=y+Math.sin(a)*len;
+  q.lineWidth=w;q.strokeStyle=col;q.beginPath();q.moveTo(x,y);
+  q.quadraticCurveTo((x+x2)/2-Math.sin(a)*bend,(y+y2)/2+Math.cos(a)*bend,x2,y2);q.stroke();
+}
+function paint(x,y){
+  if(front>0){
+    const dx=x-nova.x,dy=y-nova.y,d=Math.hypot(dx,dy),a=Math.atan2(dy,dx);
+    const edge=nova.r*(1+.13*Math.sin(a*5+1)+.09*Math.sin(a*11)+.05*Math.sin(a*23)),k=d/edge;
+    if(d<front&&k<1.12&&R()<1.5-k*.55){
+      const wob=k*6+.8*Math.sin(a*7+k*5)-.35+R(.7,-.3),i=Math.max(0,Math.min(5,wob|0));
+      const ray=k<.3||Math.sin(a*13+k*3)>.35;
+      dab(c,x,y,a+(ray?0:Math.PI/2-.3),R(20,9)*(ray?1.25:1),R(4.6,2.2),pick(NOVA[i]),ray?R(3,-3):-3);return}
+  }
+  dab(c,x,y,flow(x,y)+R(.16,-.16),R(20,9),R(4.4,2.2),shade(x,y),R(2.5,-2.5));
+}
+const any=()=>paint(R(W+10,-10),R(hz+40,-10));
+function near(x,y,r,n){for(let i=0;i<n;i++){const a=R(TAU),d=Math.sqrt(R())*r;paint(x+Math.cos(a)*d,y+Math.sin(a)*d)}}
+
+const ridge=x=>hz+16*Math.sin(x/W*5+.6)+8*Math.sin(x/W*13);
+function drawLand(lit){
+  g.clearRect(0,0,W,H);g.lineCap='round';
+  g.save();g.beginPath();g.moveTo(-5,H+5);for(let x=-5;x<=W+8;x+=6)g.lineTo(x,ridge(x));g.lineTo(W+8,H+5);g.clip();
+  g.fillStyle='#10244f';g.fillRect(0,0,W,H);
+  for(let i=0;i<W*(H-hz)/70;i++){const x=R(W+10,-20),t=R(),y=ridge(x)+t*(H-hz+20),a=Math.cos(x/W*5+.6)*80/W*(1-t);
+    dab(g,x,y,a+R(.15,-.15),R(24,10),R(4.5,2.2),pick(t<.13?['#2a5fb0','#1d4796','#3c7cc4','#234c93']:t<.28?['#17346f','#1b3f80','#132c5e']:['#0e2048','#11264f','#0c1b3d','#142b58']))}
+  g.restore();
+  // village
+  const u=Math.min(W,520)/390,ox=W/2-30*u,win=lit?'#ffd34d':'#b98f3c';
+  const house=(x,w,h,roof)=>{x=ox+x*u;w*=u;h*=u;const y=ridge(x+w/2)+34*u;
+    g.fillStyle='#29508c';g.fillRect(x,y-h,w,h);g.fillStyle='#1a3768';g.fillRect(x+w*.62,y-h,w*.38,h);
+    g.fillStyle=roof;g.beginPath();g.moveTo(x-3*u,y-h);g.lineTo(x+w*.5,y-h-w*.5);g.lineTo(x+w+3*u,y-h);g.fill();
+    g.lineWidth=1.6;g.strokeStyle='#08122b';g.strokeRect(x,y-h,w,h);
+    g.fillStyle=win;g.fillRect(x+w*.18,y-h*.68,w*.24,h*.36);
+    if(lit){g.globalAlpha=.25;g.beginPath();g.arc(x+w*.3,y-h*.5,w*.42,0,TAU);g.fill();g.globalAlpha=1}};
+  house(-48,24,15,'#3f6f9c');house(-14,28,18,'#8b4a3c');house(64,26,17,'#3f6f9c');house(98,30,16,'#8b4a3c');house(136,24,18,'#3f6f9c');
+  house(30,24,26,'#24477f');
+  {const x=ox+42*u,y=ridge(x)+8*u;g.fillStyle='#24477f';g.strokeStyle='#08122b';g.beginPath();g.moveTo(x-6*u,y);g.lineTo(x,y-52*u);g.lineTo(x+6*u,y);g.closePath();g.fill();g.stroke()}
+  house(14,22,13,'#3f6f9c');house(82,20,12,'#24477f');
+  // cypress
+  const bx=W/2-Math.min(W,620)*.4,bw=Math.min(W,620)*.13,top=nova.y+(hz-nova.y)*.42,h=H-top+20;
+  const half=t=>bw*Math.pow(t,.62)*(1+.16*Math.sin(t*19)),mid=t=>bx+bw*.16*Math.sin(t*7);
+  g.fillStyle='#0a1a1c';g.beginPath();g.moveTo(mid(0),top);
+  for(let t=0;t<=1;t+=.02)g.lineTo(mid(t)+half(t),top+t*h);for(let t=1;t>=0;t-=.02)g.lineTo(mid(t)-half(t),top+t*h);g.fill();
+  for(let i=0;i<420;i++){const t=Math.pow(R(),.8),s=R(.94,-.94),y=top+t*h;
+    dab(g,mid(t)+s*half(t),y,-Math.PI/2-s*.28+.2*Math.sin(t*16),R(30,12)*(t<.12?.5:1),R(4,1.8),pick(['#0c2324','#14352e','#1d4a38','#0a1a1c','#2b4a2c','#132b33']),R(5,-5))}
+}
+
+function setup(){
+  const b=card.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1);W=b.width;H=b.height;
+  for(const [k,q] of [[sky,c],[land,g]]){k.width=W*dpr;k.height=H*dpr;q.setTransform(dpr,0,0,dpr,0,0);q.lineCap='round'}
+  hz=Math.max(H*.36,H-$('text').offsetHeight-62*Math.min(W,520)/390);
+  const m=Math.min(W,560);
+  nova={x:W/2,y:hz*.5,r:Math.min(W*.45,hz*.47)};
+  star.style.left=nova.x+'px';star.style.top=nova.y+'px';
+  whirls=[{x:W*.2,y:hz*.66,r:m*.2,s:1},{x:W*.78,y:hz*.72,r:m*.17,s:-1},{x:W*.44,y:hz*.08,r:m*.15,s:-1}];
+  begin();
+}
+function begin(){
+  run++;front=0;burstAt=0;sparks=[];wishN=0;
+  const m=Math.min(W,560);
+  stars=[{x:nova.x,y:nova.y,r:m*.13},...[[.1,.12,.055],[.88,.14,.09],[.66,.2,.045],[.27,.3,.05],[.92,.45,.05],[.08,.42,.04]].map(s=>({x:W*s[0],y:hz*s[1],r:m*s[2]}))];
+  $('wish').textContent='Touch the sky for more wishes';
+  card.dataset.s='wait';
+  c.fillStyle='#1d4796';c.fillRect(0,0,W,H);drawLand(false);
+  for(let i=0;i<W*hz/38;i++)any();
+  for(const s of stars)near(s.x,s.y,s.r,s.r*7);
+}
+function ignite(){
+  if(card.dataset.s!=='wait')return;
+  card.dataset.s='burst';const id=run;
+  if(calm){stars.shift();front=1e4;near(nova.x,nova.y,nova.r*1.15,5000);drawLand(true);card.dataset.s='done';return}
+  const t0=performance.now(),r0=stars[0].r;
+  // the star draws in, then bursts
+  (function pull(t){if(id!==run)return;const k=Math.min(1,(t-t0)/750);
+    stars[0].r=Math.max(3,r0*(1-k*.92));near(nova.x,nova.y,r0*1.5,120);
+    if(k<1)return requestAnimationFrame(pull);
+    stars.shift();burstAt=t;drawLand(true);
+    flash.animate([{opacity:.9},{opacity:0}],{duration:1300,easing:'ease-out'});
+    for(let i=0;i<110;i++){const a=R(TAU),v=R(9,2.5);sparks.push({x:nova.x,y:nova.y,a,v,l:R(70,30),col:pick(NOVA[1+(R(5)|0)])})}
+    setTimeout(()=>{if(id===run)card.dataset.s='done'},1900);
+  })(t0);
+}
+function wish(x,y){
+  if(y>hz-6)return;
+  const s={x,y,r:R(30,20)};stars.unshift(s);if(stars.length>24)stars.splice(12,1);
+  // stars are painted over the nova too
+  const hold=front;front=0;near(x,y,s.r*1.1,260);front=hold;s.t=1;
+  $('wish').textContent=WISHES[wishN++%WISHES.length];
+}
+function frame(t){
+  tick++;
+  if(burstAt){
+    const k=Math.min(1,(t-burstAt)/2600);front=nova.r*1.25*(1-((1-k)**3));
+    near(nova.x,nova.y,front,k<1?420:26);
+    if(k<1)for(let i=0;i<60;i++){const a=R(TAU);dab(c,nova.x+Math.cos(a)*front,nova.y+Math.sin(a)*front,a,R(26,10),R(4,2),pick(NOVA[k<.4?1:4]))}
+    for(const p of sparks){dab(c,p.x,p.y,p.a,p.v*2,R(3.6,1.6),p.col);p.x+=Math.cos(p.a)*p.v;p.y+=Math.sin(p.a)*p.v;p.v*=.985;p.a+=.008;p.l--}
+    sparks=sparks.filter(p=>p.l>0);
+  }
+  for(let i=0;i<24;i++)any();
+  for(const s of stars)if(s.t){const h=front;front=0;near(s.x,s.y,s.r,5);front=h}
+  requestAnimationFrame(frame);
+}
+star.addEventListener('click',ignite);
+sky.addEventListener('click',e=>{const b=card.getBoundingClientRect();
+  if(card.dataset.s==='wait')ignite();else if(card.dataset.s==='done')wish(e.clientX-b.left,e.clientY-b.top)});
+$('again').addEventListener('click',begin);
+let lw=0,lh=0;
+const fit=()=>{const b=card.getBoundingClientRect();if(b.width&&(b.width!==lw||Math.abs(b.height-lh)>90)){
+  const was=card.dataset.s;lw=b.width;lh=b.height;setup();
+  if(was!=='wait'){stars.shift();burstAt=performance.now()-1e4;card.dataset.s='done';drawLand(true);front=nova.r*1.25;near(nova.x,nova.y,nova.r*1.2,5000)}}};
+addEventListener('resize',fit);fit();
+document.fonts?.ready.then(()=>{if(card.dataset.s==='wait'){lw=0;fit()}});
+if(!calm)requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
